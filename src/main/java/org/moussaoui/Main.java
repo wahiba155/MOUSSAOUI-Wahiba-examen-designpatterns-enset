@@ -10,10 +10,15 @@ import org.moussaoui.observer.*;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import org.moussaoui.security.*;
 
 public class Main {
 
     public static void main(String[] args) {
+
+        ContexteSecurite.setUtilisateur(
+                new Utilisateur("Agent Test", Role.AGENT)
+        );
 
         System.out.println("===== TEST MODELE =====");
 
@@ -113,6 +118,9 @@ public class Main {
         testerState(casablanca, rabat, kenitra);
         testerObserver(casablanca, rabat, kenitra);
         testerJournalisation(casablanca, rabat);
+        testerSecurite(casablanca, rabat);
+
+        ContexteSecurite.clear();
 
     }
 
@@ -989,6 +997,221 @@ public class Main {
         System.out.println(
                 "Log verifie : " + attendu + " - OK");
     }
+
+
+    private static void testerSecurite(
+            Site casablanca, Site rabat) {
+
+        System.out.println("\n===== TEST AOP SECURITE =====");
+
+        Utilisateur agent =
+                new Utilisateur("Wahiba", Role.AGENT);
+
+        Utilisateur client =
+                new Utilisateur("Client Test", Role.CLIENT);
+
+        Colis colis = new Colis("COL-008", 5);
+
+        Expedition expedition = new Expedition(colis);
+
+        TableauDeBord tableauDeBord = new TableauDeBord();
+
+        expedition.abonner(tableauDeBord);
+
+        Troncon troncon = new Troncon(
+                casablanca,
+                rabat,
+                90,
+                new TarifStandard()
+        );
+
+        expedition.modifierItineraire(List.of(troncon));
+
+        // TEST 1 : CLIENT ne peut pas expedier
+
+        System.out.println("\n--- TEST 1 : CLIENT ---");
+
+        ContexteSecurite.setUtilisateur(client);
+
+        testerAccesRefuse(
+                "Expedition par CLIENT",
+                expedition,
+                expedition::expedier
+        );
+
+        verifierEtat(expedition, "PREPARATION");
+
+        verifier(tableauDeBord.getNombreNotifications(), 0);
+
+        // TEST 2 : Aucun utilisateur connecte
+
+        System.out.println("\n--- TEST 2 : NON CONNECTE ---");
+
+        ContexteSecurite.clear();
+
+        testerAccesRefuse(
+                "Expedition sans utilisateur",
+                expedition,
+                expedition::expedier
+        );
+
+        verifierEtat(expedition, "PREPARATION");
+
+        verifier(tableauDeBord.getNombreNotifications(), 0);
+
+        // TEST 3 : AGENT autorise a expedier
+
+        System.out.println("\n--- TEST 3 : AGENT ---");
+
+        ContexteSecurite.setUtilisateur(agent);
+
+        expedition.expedier();
+
+        verifierEtat(expedition, "EN_TRANSIT");
+
+        verifier(tableauDeBord.getNombreNotifications(), 1);
+
+        System.out.println("Expedition par AGENT : OK");
+
+        // TEST 4 : CLIENT ne peut pas livrer
+
+        System.out.println("\n--- TEST 4 : LIVRAISON CLIENT ---");
+
+        ContexteSecurite.setUtilisateur(client);
+
+        testerAccesRefuse(
+                "Livraison par CLIENT",
+                expedition,
+                expedition::confirmerLivraison
+        );
+
+        verifierEtat(expedition, "EN_TRANSIT");
+
+        verifier(tableauDeBord.getNombreNotifications(), 1);
+
+        // TEST 5 : Livraison sans utilisateur
+
+        ContexteSecurite.clear();
+
+        testerAccesRefuse(
+                "Livraison sans utilisateur",
+                expedition,
+                expedition::confirmerLivraison
+        );
+
+        verifier(tableauDeBord.getNombreNotifications(), 1);
+
+        // TEST 6 : AGENT autorise a livrer
+
+        System.out.println("\n--- TEST 6 : LIVRAISON AGENT ---");
+
+        ContexteSecurite.setUtilisateur(agent);
+
+        expedition.confirmerLivraison();
+
+        verifierEtat(expedition, "LIVREE");
+
+        verifier(tableauDeBord.getNombreNotifications(), 2);
+
+        System.out.println("Livraison par AGENT : OK");
+
+        // TEST 7 : Estimation accessible au CLIENT
+
+        ContexteSecurite.setUtilisateur(client);
+
+        verifier(expedition.estimerCout(), 19.70);
+
+        System.out.println("Estimation par CLIENT : OK");
+
+        // Bilan
+
+        System.out.println(
+                "Notifications totales : "
+                        + tableauDeBord.getNombreNotifications());
+
+        ContexteSecurite.clear();
+
+        System.out.println(
+                "\n===== TOUS LES TESTS SECURITE OK =====");
+    }
+
+
+    private static void testerAccesRefuse(
+            String nom,
+            Expedition expedition,
+            Runnable operation) {
+
+        String ancienEtat = expedition.getEtat();
+
+        List<Troncon> ancienItineraire =
+                expedition.getItineraire();
+
+        boolean refuse = false;
+
+        ByteArrayOutputStream buffer =
+                new ByteArrayOutputStream();
+
+        PrintStream consoleOriginale = System.out;
+
+        PrintStream capture = new PrintStream(
+                buffer, true, StandardCharsets.UTF_8);
+
+        try {
+
+            System.setOut(capture);
+
+            operation.run();
+
+        } catch (SecurityException e) {
+
+            refuse = true;
+
+        } finally {
+
+            System.setOut(consoleOriginale);
+            capture.close();
+        }
+
+        String logs = buffer.toString(StandardCharsets.UTF_8);
+
+        System.out.println(logs);
+
+        if (!refuse) {
+
+            throw new IllegalStateException(
+                    nom + " : TEST ECHEC");
+        }
+
+        if (!ancienEtat.equals(expedition.getEtat())) {
+
+            throw new IllegalStateException(
+                    "Etat modifie illegalement");
+        }
+
+        if (!ancienItineraire.equals(
+                expedition.getItineraire())) {
+
+            throw new IllegalStateException(
+                    "Itineraire modifie illegalement");
+        }
+
+        verifierLog(logs, "[SECURITE] ACCES REFUSE");
+
+        String methode = nom.startsWith("Expedition")
+                ? "expedier" : "confirmerLivraison";
+
+        verifierLog(
+                logs,
+                "[LOG] Expedition." + methode
+                        + " : EXCEPTION"
+        );
+
+        System.out.println(nom + " : REFUS OK");
+
+        System.out.println(
+                "Etat et itineraire inchanges : OK");
+    }
+
 
 
 }

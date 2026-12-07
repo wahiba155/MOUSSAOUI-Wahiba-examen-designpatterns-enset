@@ -13,7 +13,8 @@ public class JournalisationAspect {
                     "execution(* org.moussaoui.strategy..*.*(..)) || " +
                     "execution(* org.moussaoui.adapter..*.*(..)) || " +
                     "execution(* org.moussaoui.decorator..*.*(..)) || " +
-                    "execution(* org.moussaoui.observer..*.*(..))"
+                    "execution(* org.moussaoui.observer..*.*(..)) || " +
+                    "execution(* org.moussaoui.security..*.*(..))"
     )
     public void methodesModele() {
     }
