@@ -14,7 +14,9 @@ public class JournalisationAspect {
                     "execution(* org.moussaoui.adapter..*.*(..)) || " +
                     "execution(* org.moussaoui.decorator..*.*(..)) || " +
                     "execution(* org.moussaoui.observer..*.*(..)) || " +
-                    "execution(* org.moussaoui.security..*.*(..))"
+                    "execution(* org.moussaoui.security..*.*(..)) || " +
+                    "execution(* org.moussaoui.builder..*.*(..)) || " +
+                    "execution(* org.moussaoui.singleton..*.*(..))"
     )
     public void methodesModele() {
     }

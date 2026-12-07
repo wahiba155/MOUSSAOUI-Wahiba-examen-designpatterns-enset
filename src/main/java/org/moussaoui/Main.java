@@ -11,6 +11,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import org.moussaoui.security.*;
+import org.moussaoui.builder.*;
+import org.moussaoui.singleton.*;
 
 public class Main {
 
@@ -121,6 +123,12 @@ public class Main {
         testerSecurite(casablanca, rabat);
 
         ContexteSecurite.clear();
+
+        testerBuilder(casablanca, rabat, kenitra);
+
+        testerSingleton(casablanca, rabat);
+
+        testerGlobal(casablanca, rabat, kenitra);
 
     }
 
@@ -1210,6 +1218,331 @@ public class Main {
 
         System.out.println(
                 "Etat et itineraire inchanges : OK");
+    }
+
+
+
+    private static void testerGlobal(
+            Site casablanca, Site rabat, Site kenitra) {
+
+        System.out.println("\n===== TEST GLOBAL =====");
+
+        Utilisateur agent =
+                new Utilisateur("Wahiba", Role.AGENT);
+
+        Utilisateur client =
+                new Utilisateur("Client Test", Role.CLIENT);
+
+        ContexteSecurite.setUtilisateur(agent);
+
+        try {
+
+            // STRATEGY + DECORATOR
+
+            PolitiqueTarifaire p1 =
+                    new ManutentionSpeciale(
+                            new SuiviRenforce(
+                                    new TarifStandard()
+                            )
+                    );
+
+            Troncon t1 = new Troncon(
+                    casablanca, rabat, 90, p1);
+
+            // ADAPTER
+
+            PolitiqueTarifaire p2 =
+                    new AncienCalculateurAdapter(
+                            new AncienCalculateur());
+
+            Troncon t2 = new Troncon(
+                    rabat, kenitra, 45, p2);
+
+            // BUILDER
+
+            Expedition expedition = new ExpeditionBuilder()
+                    .avecColis(new Colis("COL-GLOBAL", 5))
+                    .ajouterTroncon(t1)
+                    .ajouterTroncon(t2)
+                    .build();
+
+            verifierEtat(expedition, "PREPARATION");
+
+            verifier(expedition.estimerCout(), 49.20);
+
+            System.out.println(
+                    "Cout avec Adapter : 49.20 DH - OK");
+
+            // SINGLETON
+
+            GestionnaireExpeditions gestionnaire =
+                    GestionnaireExpeditions.getInstance();
+
+            gestionnaire.enregistrer(expedition);
+
+            if (!GestionnaireExpeditions.getInstance()
+                    .getExpeditions().contains(expedition)) {
+
+                throw new IllegalStateException(
+                        "Enregistrement impossible");
+            }
+
+            System.out.println(
+                    "Enregistrement Singleton : OK");
+
+            // CHANGEMENT STRATEGY
+
+            Troncon t2Express =
+                    t2.avecPolitique(new TarifExpress());
+
+            expedition.modifierItineraire(
+                    List.of(t1, t2Express)
+            );
+
+            verifier(expedition.estimerCout(), 55.10);
+
+            System.out.println(
+                    "Cout final : 55.10 DH - OK");
+
+            // OBSERVER
+
+            TableauDeBord tableau = new TableauDeBord();
+
+            ServiceInformationClient serviceClient =
+                    new ServiceInformationClient();
+
+            expedition.abonner(tableau);
+            expedition.abonner(serviceClient);
+
+            // SECURITE : CLIENT REFUSE
+
+            ContexteSecurite.setUtilisateur(client);
+
+            testerAccesRefuse(
+                    "Expedition globale par CLIENT",
+                    expedition,
+                    expedition::expedier
+            );
+
+            verifierEtat(expedition, "PREPARATION");
+
+            verifier(tableau.getNombreNotifications(), 0);
+            verifier(serviceClient.getNombreNotifications(), 0);
+
+            // STATE : EXPEDITION PAR AGENT
+
+            ContexteSecurite.setUtilisateur(agent);
+
+            expedition.expedier();
+
+            verifierEtat(expedition, "EN_TRANSIT");
+
+            verifier(tableau.getNombreNotifications(), 1);
+            verifier(serviceClient.getNombreNotifications(), 1);
+
+            // Modification interdite en transit
+
+            testerTransitionInterdite(
+                    "Modification en transit",
+                    expedition,
+                    () -> expedition.modifierItineraire(
+                            List.of(t1))
+            );
+
+            // SECURITE : LIVRAISON CLIENT REFUSEE
+
+            ContexteSecurite.setUtilisateur(client);
+
+            testerAccesRefuse(
+                    "Livraison globale par CLIENT",
+                    expedition,
+                    expedition::confirmerLivraison
+            );
+
+            verifierEtat(expedition, "EN_TRANSIT");
+
+            verifier(tableau.getNombreNotifications(), 1);
+            verifier(serviceClient.getNombreNotifications(), 1);
+
+            // Livraison par AGENT
+
+            ContexteSecurite.setUtilisateur(agent);
+
+            expedition.confirmerLivraison();
+
+            verifierEtat(expedition, "LIVREE");
+
+            verifier(tableau.getNombreNotifications(), 2);
+            verifier(serviceClient.getNombreNotifications(), 2);
+
+            verifier(expedition.estimerCout(), 55.10);
+
+            // BILAN GLOBAL
+
+            System.out.println("\n===== BILAN GLOBAL =====");
+
+            System.out.println("Colis : "
+                    + expedition.getColis().getReference());
+
+            System.out.println("Etat final : "
+                    + expedition.getEtat());
+
+            System.out.printf("Cout final : %.2f DH%n",
+                    expedition.estimerCout());
+
+            System.out.println("Notifications Tableau : "
+                    + tableau.getNombreNotifications());
+
+            System.out.println("Notifications Client : "
+                    + serviceClient.getNombreNotifications());
+
+            System.out.println(
+                    "===== TOUS LES TESTS GLOBAUX OK =====");
+
+        } finally {
+
+            ContexteSecurite.clear();
+        }
+    }
+
+
+    private static void testerBuilder(
+            Site casablanca, Site rabat, Site kenitra) {
+
+        System.out.println("\n===== TEST BUILDER =====");
+
+        Colis colis = new Colis("COL-BUILDER", 5);
+
+        Troncon t1 = new Troncon(
+                casablanca, rabat, 90,
+                new TarifStandard()
+        );
+
+        Troncon t2 = new Troncon(
+                rabat, kenitra, 45,
+                new TarifExpress()
+        );
+
+        // Construction avec Builder
+
+        Expedition expedition = new ExpeditionBuilder()
+                .avecColis(colis)
+                .ajouterTroncon(t1)
+                .ajouterTroncon(t2)
+                .build();
+
+        verifier(expedition.getItineraire().size(), 2);
+
+        verifier(expedition.estimerCout(), 45.10);
+
+        verifierEtat(expedition, "PREPARATION");
+
+        System.out.println("Construction avec Builder : OK");
+
+        System.out.printf("Cout total : %.2f DH - OK%n",
+                expedition.estimerCout());
+
+        // Test sans colis
+
+        testerRefus(
+                "Builder sans colis",
+                () -> new ExpeditionBuilder()
+                        .ajouterTroncon(t1)
+                        .build()
+        );
+
+        // Test sans itineraire
+
+        testerRefus(
+                "Builder sans itineraire",
+                () -> new ExpeditionBuilder()
+                        .avecColis(colis)
+                        .build()
+        );
+
+        // Test itineraire discontinu
+
+        testerRefus(
+                "Builder avec itineraire discontinu",
+                () -> new ExpeditionBuilder()
+                        .avecColis(colis)
+                        .ajouterTroncon(t2)
+                        .ajouterTroncon(t1)
+                        .build()
+        );
+
+        System.out.println(
+                "===== TOUS LES TESTS BUILDER OK =====");
+    }
+
+    private static void testerSingleton(
+            Site casablanca, Site rabat) {
+
+        System.out.println("\n===== TEST SINGLETON =====");
+
+        GestionnaireExpeditions g1 =
+                GestionnaireExpeditions.getInstance();
+
+        GestionnaireExpeditions g2 =
+                GestionnaireExpeditions.getInstance();
+
+        // TEST 1 : meme instance
+
+        if (g1 != g2) {
+
+            throw new IllegalStateException(
+                    "Singleton non respecte");
+        }
+
+        System.out.println("Instance unique : OK");
+
+        // TEST 2 : creation d'une expedition
+
+        Expedition expedition = new ExpeditionBuilder()
+                .avecColis(new Colis("COL-SINGLETON", 5))
+                .ajouterTroncon(new Troncon(
+                        casablanca,
+                        rabat,
+                        90,
+                        new TarifStandard()
+                ))
+                .build();
+
+        int nombreInitial = g1.getExpeditions().size();
+
+        // Enregistrement depuis g1
+
+        g1.enregistrer(expedition);
+
+        // Consultation depuis g2
+
+        verifier(
+                g2.getExpeditions().size(),
+                nombreInitial + 1
+        );
+
+        if (!g2.getExpeditions().contains(expedition)) {
+
+            throw new IllegalStateException(
+                    "Expedition non partagee");
+        }
+
+        System.out.println("Liste partagee : OK");
+
+        // TEST 3 : eviter le double enregistrement
+
+        g2.enregistrer(expedition);
+
+        verifier(
+                g1.getExpeditions().size(),
+                nombreInitial + 1
+        );
+
+        System.out.println(
+                "Absence de double enregistrement : OK");
+
+        System.out.println(
+                "===== TOUS LES TESTS SINGLETON OK =====");
     }
 
 
