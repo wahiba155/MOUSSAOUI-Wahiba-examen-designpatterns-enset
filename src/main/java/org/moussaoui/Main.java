@@ -4,6 +4,8 @@ package org.moussaoui;
 import org.moussaoui.model.*;
 import org.moussaoui.strategy.*;
 import org.moussaoui.adapter.*;
+import org.moussaoui.decorator.*;
+import java.util.List;
 
 public class Main {
 
@@ -102,6 +104,9 @@ public class Main {
                 "===== TOUS LES TESTS STRATEGY OK =====");
 
         testerAdapter(casablanca, rabat);
+        testerDecorator(casablanca, rabat);
+        testerExpedition(casablanca, rabat, kenitra);
+
     }
 
     private static void verifier(
@@ -229,6 +234,292 @@ public class Main {
         System.out.println(
                 "===== TOUS LES TESTS ADAPTER OK =====");
     }
+
+    private static void testerDecorator(
+            Site casablanca, Site rabat) {
+
+        System.out.println("\n===== TEST DECORATOR =====");
+
+        double poids = 5;
+        double distance = 90;
+
+        // TEST 1 : Tarif sans option
+
+        PolitiqueTarifaire standard =
+                new TarifStandard();
+
+        double coutStandard =
+                standard.calculerCout(poids, distance);
+
+        verifier(coutStandard, 19.70);
+
+        System.out.printf(
+                "Tarif standard : %.2f DH - OK%n",
+                coutStandard
+        );
+
+        // TEST 2 : Option suivi renforce
+
+        PolitiqueTarifaire suivi =
+                new SuiviRenforce(standard);
+
+        double coutSuivi =
+                suivi.calculerCout(poids, distance);
+
+        verifier(coutSuivi, 22.70);
+
+        System.out.printf(
+                "Standard + suivi : %.2f DH - OK%n",
+                coutSuivi
+        );
+
+        // TEST 3 : Option manutention speciale
+
+        PolitiqueTarifaire manutention =
+                new ManutentionSpeciale(standard);
+
+        double coutManutention =
+                manutention.calculerCout(poids, distance);
+
+        verifier(coutManutention, 26.70);
+
+        System.out.printf(
+                "Standard + manutention : %.2f DH - OK%n",
+                coutManutention
+        );
+
+        // TEST 4 : Cumul des deux options
+
+        PolitiqueTarifaire deuxOptions =
+                new ManutentionSpeciale(
+                        new SuiviRenforce(standard)
+                );
+
+        double coutDeuxOptions =
+                deuxOptions.calculerCout(poids, distance);
+
+        verifier(coutDeuxOptions, 29.70);
+
+        System.out.printf(
+                "Standard + deux options : %.2f DH - OK%n",
+                coutDeuxOptions
+        );
+
+        // TEST 5 : Decorator avec Strategy Express
+
+        PolitiqueTarifaire expressDecore =
+                new ManutentionSpeciale(
+                        new SuiviRenforce(
+                                new TarifExpress()
+                        )
+                );
+
+        double coutExpress =
+                expressDecore.calculerCout(poids, distance);
+
+        verifier(coutExpress, 40.80);
+
+        System.out.printf(
+                "Express + deux options : %.2f DH - OK%n",
+                coutExpress
+        );
+
+        // TEST 6 : Decorator avec Adapter
+
+        PolitiqueTarifaire adapterDecore =
+                new SuiviRenforce(
+                        new AncienCalculateurAdapter(
+                                new AncienCalculateur()
+                        )
+                );
+
+        double coutAdapter =
+                adapterDecore.calculerCout(poids, distance);
+
+        verifier(coutAdapter, 27.00);
+
+        System.out.printf(
+                "Adapter + suivi : %.2f DH - OK%n",
+                coutAdapter
+        );
+
+        // TEST 7 : Utilisation dans un troncon
+
+        Troncon troncon = new Troncon(
+                casablanca,
+                rabat,
+                distance,
+                standard
+        );
+
+        Troncon tronconAvecOptions =
+                troncon.avecPolitique(deuxOptions);
+
+        verifier(troncon.calculerCout(poids), 19.70);
+
+        verifier(
+                tronconAvecOptions.calculerCout(poids),
+                29.70
+        );
+
+        System.out.printf(
+                "Troncon sans option : %.2f DH - OK%n",
+                troncon.calculerCout(poids)
+        );
+
+        System.out.printf(
+                "Troncon avec options : %.2f DH - OK%n",
+                tronconAvecOptions.calculerCout(poids)
+        );
+
+        System.out.println(
+                "===== TOUS LES TESTS DECORATOR OK ====="
+        );
+    }
+
+
+    private static void testerExpedition(
+            Site casablanca, Site rabat, Site kenitra) {
+
+        System.out.println("\n===== TEST EXPEDITION =====");
+
+        Colis colis = new Colis("COL-004", 5);
+
+        Expedition expedition = new Expedition(colis);
+
+        // TEST 1 : itineraire initial vide
+
+        if (expedition.itineraireValide()) {
+            throw new IllegalStateException("TEST ECHEC");
+        }
+
+        System.out.println("Itineraire initial vide : OK");
+
+        // TEST 2 : estimation sans itineraire
+
+        boolean estimationRefusee = false;
+
+        try {
+            expedition.estimerCout();
+
+        } catch (IllegalStateException e) {
+
+            estimationRefusee = true;
+        }
+
+        if (!estimationRefusee) {
+            throw new IllegalStateException("TEST ECHEC");
+        }
+
+        System.out.println(
+                "Estimation sans itineraire : REFUS OK");
+
+        // TEST 3 : creation des troncons
+
+        Troncon t1 = new Troncon(
+                casablanca,
+                rabat,
+                90,
+                new TarifStandard()
+        );
+
+        Troncon t2 = new Troncon(
+                rabat,
+                kenitra,
+                45,
+                new TarifExpress()
+        );
+
+        expedition.modifierItineraire(List.of(t1, t2));
+
+        if (!expedition.itineraireValide()) {
+            throw new IllegalStateException("TEST ECHEC");
+        }
+
+        System.out.println("Itineraire valide : OK");
+
+        // TEST 4 : cout total sans options
+
+        double total = expedition.estimerCout();
+
+        verifier(total, 45.10);
+
+        System.out.printf(
+                "Cout total sans options : %.2f DH - OK%n",
+                total
+        );
+
+        // TEST 5 : ajout des options
+
+        Troncon t1AvecOption = t1.avecPolitique(
+                new SuiviRenforce(new TarifStandard())
+        );
+
+        Troncon t2AvecOption = t2.avecPolitique(
+                new ManutentionSpeciale(new TarifExpress())
+        );
+
+        expedition.modifierItineraire(
+                List.of(t1AvecOption, t2AvecOption)
+        );
+
+        double totalOptions = expedition.estimerCout();
+
+        verifier(totalOptions, 55.10);
+
+        System.out.printf(
+                "Cout total avec options : %.2f DH - OK%n",
+                totalOptions
+        );
+
+        // TEST 6 : itineraire discontinu
+
+        testerRefus(
+                "Itineraire discontinu",
+                () -> expedition.modifierItineraire(
+                        List.of(t2, t1))
+        );
+
+        // TEST 7 : itineraire vide
+
+        testerRefus(
+                "Modification avec itineraire vide",
+                () -> expedition.modifierItineraire(
+                        List.of())
+        );
+
+        // TEST 8 : ancien itineraire conserve
+
+        verifier(expedition.estimerCout(), 55.10);
+
+        System.out.println(
+                "Ancien itineraire conserve : OK");
+
+        // TEST 9 : protection de la liste
+
+        boolean modificationRefusee = false;
+
+        try {
+
+            expedition.getItineraire().clear();
+
+        } catch (UnsupportedOperationException e) {
+
+            modificationRefusee = true;
+        }
+
+        if (!modificationRefusee) {
+            throw new IllegalStateException("TEST ECHEC");
+        }
+
+        System.out.println(
+                "Protection de l'itineraire : OK");
+
+        System.out.println(
+                "===== TOUS LES TESTS EXPEDITION OK =====");
+    }
+
+
 
 
 }
