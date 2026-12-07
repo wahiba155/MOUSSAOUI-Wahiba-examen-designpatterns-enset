@@ -3,6 +3,8 @@ package org.moussaoui.model;
 
 import java.util.List;
 import java.util.Objects;
+import org.moussaoui.observer.ObservateurExpedition;
+import java.util.ArrayList;
 
 public class Expedition {
 
@@ -10,11 +12,56 @@ public class Expedition {
 
     private List<Troncon> itineraire;
 
+    private EtatExpedition etat;
+
+    private final List<ObservateurExpedition> observateurs =
+            new ArrayList<>();
+
     public Expedition(Colis colis) {
 
         this.colis = Objects.requireNonNull(colis);
 
         this.itineraire = List.of();
+
+        // Etat initial
+        this.etat = new EtatPreparation();
+    }
+    public void abonner(ObservateurExpedition observateur) {
+
+        Objects.requireNonNull(observateur);
+
+        if (!observateurs.contains(observateur)) {
+
+            observateurs.add(observateur);
+        }
+    }
+    public void desabonner(
+            ObservateurExpedition observateur) {
+
+        observateurs.remove(observateur);
+    }
+    private void notifier(
+            String ancienEtat, String nouvelEtat) {
+
+        for (ObservateurExpedition observateur
+                : List.copyOf(observateurs)) {
+
+            try {
+
+                observateur.actualiser(
+                        this,
+                        ancienEtat,
+                        nouvelEtat
+                );
+
+            } catch (RuntimeException e) {
+
+                System.err.println(
+                        "Erreur de notification : "
+                                + e.getMessage()
+                );
+            }
+        }
     }
 
     public Colis getColis() {
@@ -25,9 +72,49 @@ public class Expedition {
         return List.copyOf(itineraire);
     }
 
-    // Modification de l'itineraire
+    public String getEtat() {
+        return etat.nom();
+    }
+
+    // Delegation au State courant
 
     public void modifierItineraire(
+            List<Troncon> troncons) {
+
+        etat.modifierItineraire(this, troncons);
+    }
+
+    public void expedier() {
+
+        etat.expedier(this);
+    }
+
+    public void confirmerLivraison() {
+
+        etat.confirmerLivraison(this);
+    }
+
+    // Methode interne de changement d'etat
+
+    void changerEtat(EtatExpedition nouvelEtat) {
+
+        Objects.requireNonNull(nouvelEtat);
+
+        String ancienEtat = this.etat.nom();
+
+        this.etat = nouvelEtat;
+
+        String nouveau = this.etat.nom();
+
+        if (!ancienEtat.equals(nouveau)) {
+
+            notifier(ancienEtat, nouveau);
+        }
+    }
+
+    // Methode interne de modification
+
+    void remplacerItineraire(
             List<Troncon> troncons) {
 
         if (!verifierItineraire(troncons)) {
@@ -39,19 +126,16 @@ public class Expedition {
         this.itineraire = List.copyOf(troncons);
     }
 
-    // Verification de l'itineraire actuel
-
     public boolean itineraireValide() {
 
         return verifierItineraire(itineraire);
     }
 
-    // Verification de la continuite des troncons
-
     private boolean verifierItineraire(
             List<Troncon> troncons) {
 
         if (troncons == null || troncons.isEmpty()) {
+
             return false;
         }
 
@@ -75,14 +159,13 @@ public class Expedition {
                     suivant.getDepart().getCode();
 
             if (!codeArrivee.equals(codeDepart)) {
+
                 return false;
             }
         }
 
         return true;
     }
-
-    // Calcul du cout total
 
     public double estimerCout() {
 

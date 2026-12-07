@@ -6,6 +6,7 @@ import org.moussaoui.strategy.*;
 import org.moussaoui.adapter.*;
 import org.moussaoui.decorator.*;
 import java.util.List;
+import org.moussaoui.observer.*;
 
 public class Main {
 
@@ -106,6 +107,9 @@ public class Main {
         testerAdapter(casablanca, rabat);
         testerDecorator(casablanca, rabat);
         testerExpedition(casablanca, rabat, kenitra);
+        testerState(casablanca, rabat, kenitra);
+
+        testerObserver(casablanca, rabat, kenitra);
 
     }
 
@@ -518,6 +522,363 @@ public class Main {
         System.out.println(
                 "===== TOUS LES TESTS EXPEDITION OK =====");
     }
+
+
+
+    private static void testerState(
+            Site casablanca, Site rabat, Site kenitra) {
+
+        System.out.println("\n===== TEST STATE =====");
+
+        Colis colis = new Colis("COL-005", 5);
+
+        Expedition expedition = new Expedition(colis);
+
+        Troncon t1 = new Troncon(
+                casablanca,
+                rabat,
+                90,
+                new TarifStandard()
+        );
+
+        Troncon t2 = new Troncon(
+                rabat,
+                kenitra,
+                45,
+                new TarifExpress()
+        );
+
+        // =====================================
+        // ETAT 1 : PREPARATION
+        // =====================================
+
+        System.out.println("\n--- PREPARATION ---");
+
+        verifierEtat(expedition, "PREPARATION");
+
+        testerTransitionInterdite(
+                "Expedition sans itineraire",
+                expedition,
+                expedition::expedier
+        );
+
+        testerTransitionInterdite(
+                "Livraison en preparation",
+                expedition,
+                expedition::confirmerLivraison
+        );
+
+        expedition.modifierItineraire(
+                List.of(t1, t2)
+        );
+
+        verifier(expedition.estimerCout(), 45.10);
+
+        System.out.println(
+                "Modification en preparation : OK");
+
+        // =====================================
+        // TRANSITION : PREPARATION -> EN TRANSIT
+        // =====================================
+
+        expedition.expedier();
+
+        System.out.println(
+                "Transition PREPARATION -> EN_TRANSIT : OK");
+
+        verifierEtat(expedition, "EN_TRANSIT");
+
+        // =====================================
+        // ETAT 2 : EN TRANSIT
+        // =====================================
+
+        System.out.println("\n--- EN TRANSIT ---");
+
+        testerTransitionInterdite(
+                "Modification en transit",
+                expedition,
+                () -> expedition.modifierItineraire(
+                        List.of(t1))
+        );
+
+        testerTransitionInterdite(
+                "Deuxieme expedition",
+                expedition,
+                expedition::expedier
+        );
+
+        verifier(expedition.estimerCout(), 45.10);
+
+        System.out.println(
+                "Estimation en transit : OK");
+
+        // =====================================
+        // TRANSITION : EN TRANSIT -> LIVREE
+        // =====================================
+
+        expedition.confirmerLivraison();
+
+        System.out.println(
+                "Transition EN_TRANSIT -> LIVREE : OK");
+
+        verifierEtat(expedition, "LIVREE");
+
+        // =====================================
+        // ETAT 3 : LIVREE
+        // =====================================
+
+        System.out.println("\n--- LIVREE ---");
+
+        testerTransitionInterdite(
+                "Modification apres livraison",
+                expedition,
+                () -> expedition.modifierItineraire(
+                        List.of(t1))
+        );
+
+        testerTransitionInterdite(
+                "Expedition apres livraison",
+                expedition,
+                expedition::expedier
+        );
+
+        testerTransitionInterdite(
+                "Deuxieme livraison",
+                expedition,
+                expedition::confirmerLivraison
+        );
+
+        verifier(expedition.estimerCout(), 45.10);
+
+        System.out.println(
+                "Estimation apres livraison : OK");
+
+        verifierEtat(expedition, "LIVREE");
+
+        System.out.println(
+                "\n===== TOUS LES TESTS STATE OK =====");
+    }
+
+    private static void verifierEtat(
+            Expedition expedition,
+            String attendu) {
+
+        if (!attendu.equals(expedition.getEtat())) {
+
+            throw new IllegalStateException(
+                    "Etat attendu : " + attendu
+                            + ", obtenu : "
+                            + expedition.getEtat()
+            );
+        }
+
+        System.out.println(
+                "Etat " + attendu + " : OK");
+    }
+    private static void testerTransitionInterdite(
+            String nom,
+            Expedition expedition,
+            Runnable operation) {
+
+        String ancienEtat = expedition.getEtat();
+
+        List<Troncon> ancienItineraire =
+                expedition.getItineraire();
+
+        boolean refusee = false;
+
+        try {
+
+            operation.run();
+
+        } catch (IllegalStateException e) {
+
+            refusee = true;
+
+            System.out.println(nom + " : REFUS OK");
+        }
+
+        if (!refusee) {
+
+            throw new IllegalStateException(
+                    nom + " : TEST ECHEC");
+        }
+
+        if (!ancienEtat.equals(expedition.getEtat())) {
+
+            throw new IllegalStateException(
+                    "L'etat a ete modifie illegalement");
+        }
+
+        if (!ancienItineraire.equals(
+                expedition.getItineraire())) {
+
+            throw new IllegalStateException(
+                    "L'itineraire a ete modifie illegalement");
+        }
+
+        System.out.println(
+                "Etat et itineraire inchanges : OK");
+    }
+
+
+    private static void testerObserver(
+            Site casablanca, Site rabat, Site kenitra) {
+
+        System.out.println("\n===== TEST OBSERVER =====");
+
+        Colis colis = new Colis("COL-006", 5);
+
+        Expedition expedition = new Expedition(colis);
+
+        TableauDeBord tableauDeBord =
+                new TableauDeBord();
+
+        ServiceInformationClient serviceClient =
+                new ServiceInformationClient();
+
+        // TEST 1 : abonnement
+
+        System.out.println("\n--- TEST 1 : ABONNEMENT ---");
+
+        expedition.abonner(tableauDeBord);
+        expedition.abonner(serviceClient);
+
+        // Tentative de double abonnement
+
+        expedition.abonner(tableauDeBord);
+
+        verifier(tableauDeBord.getNombreNotifications(), 0);
+        verifier(serviceClient.getNombreNotifications(), 0);
+
+        System.out.println("Abonnement : OK");
+
+        // TEST 2 : transition interdite
+
+        System.out.println(
+                "\n--- TEST 2 : TRANSITION INTERDITE ---");
+
+        testerTransitionInterdite(
+                "Expedition sans itineraire",
+                expedition,
+                expedition::expedier
+        );
+
+        verifier(tableauDeBord.getNombreNotifications(), 0);
+        verifier(serviceClient.getNombreNotifications(), 0);
+
+        System.out.println(
+                "Aucune notification apres refus : OK");
+
+        // TEST 3 : preparation de l'itineraire
+
+        System.out.println(
+                "\n--- TEST 3 : ITINERAIRE ---");
+
+        Troncon t1 = new Troncon(
+                casablanca,
+                rabat,
+                90,
+                new TarifStandard()
+        );
+
+        Troncon t2 = new Troncon(
+                rabat,
+                kenitra,
+                45,
+                new TarifExpress()
+        );
+
+        expedition.modifierItineraire(
+                List.of(t1, t2)
+        );
+
+        verifier(tableauDeBord.getNombreNotifications(), 0);
+        verifier(serviceClient.getNombreNotifications(), 0);
+
+        System.out.println(
+                "Modification sans notification : OK");
+
+        // TEST 4 : changement d'etat reussi
+
+        System.out.println(
+                "\n--- TEST 4 : EXPEDITION ---");
+
+        expedition.expedier();
+
+        verifierEtat(expedition, "EN_TRANSIT");
+
+        verifier(tableauDeBord.getNombreNotifications(), 1);
+        verifier(serviceClient.getNombreNotifications(), 1);
+
+        System.out.println(
+                "Notification des deux observateurs : OK");
+
+        System.out.println(
+                "Absence de notification en double : OK");
+
+        // TEST 5 : nouvelle expedition interdite
+
+        System.out.println(
+                "\n--- TEST 5 : NOUVEAU REFUS ---");
+
+        testerTransitionInterdite(
+                "Deuxieme expedition",
+                expedition,
+                expedition::expedier
+        );
+
+        verifier(tableauDeBord.getNombreNotifications(), 1);
+        verifier(serviceClient.getNombreNotifications(), 1);
+
+        System.out.println(
+                "Compteurs inchanges apres refus : OK");
+
+        // TEST 6 : desabonnement
+
+        System.out.println(
+                "\n--- TEST 6 : DESABONNEMENT ---");
+
+        expedition.desabonner(serviceClient);
+
+        System.out.println(
+                "Service Information Client desabonne");
+
+        // TEST 7 : confirmation de livraison
+
+        System.out.println(
+                "\n--- TEST 7 : LIVRAISON ---");
+
+        expedition.confirmerLivraison();
+
+        verifierEtat(expedition, "LIVREE");
+
+        verifier(tableauDeBord.getNombreNotifications(), 2);
+        verifier(serviceClient.getNombreNotifications(), 1);
+
+        System.out.println(
+                "Notification du tableau de bord : OK");
+
+        System.out.println(
+                "Respect du desabonnement : OK");
+
+        // Bilan
+
+        System.out.println("\n--- BILAN ---");
+
+        System.out.println(
+                "Notifications TableauDeBord : "
+                        + tableauDeBord.getNombreNotifications());
+
+        System.out.println(
+                "Notifications ServiceInformationClient : "
+                        + serviceClient.getNombreNotifications());
+
+        System.out.println(
+                "\n===== TOUS LES TESTS OBSERVER OK =====");
+    }
+
+
 
 
 
