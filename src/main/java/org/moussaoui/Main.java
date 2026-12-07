@@ -7,6 +7,9 @@ import org.moussaoui.adapter.*;
 import org.moussaoui.decorator.*;
 import java.util.List;
 import org.moussaoui.observer.*;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 
 public class Main {
 
@@ -108,8 +111,8 @@ public class Main {
         testerDecorator(casablanca, rabat);
         testerExpedition(casablanca, rabat, kenitra);
         testerState(casablanca, rabat, kenitra);
-
         testerObserver(casablanca, rabat, kenitra);
+        testerJournalisation(casablanca, rabat);
 
     }
 
@@ -879,8 +882,113 @@ public class Main {
     }
 
 
+    private static void testerJournalisation(
+            Site casablanca, Site rabat) {
+
+        System.out.println(
+                "\n===== TEST AOP JOURNALISATION =====");
+
+        ByteArrayOutputStream buffer =
+                new ByteArrayOutputStream();
+
+        PrintStream consoleOriginale = System.out;
+
+        PrintStream capture = new PrintStream(
+                buffer, true, StandardCharsets.UTF_8);
+
+        try {
+
+            System.setOut(capture);
+
+            Colis colis = new Colis("COL-007", 5);
+
+            Expedition expedition = new Expedition(colis);
+
+            // TEST 1 : Expedition interdite
+
+            testerTransitionInterdite(
+                    "Expedition sans itineraire",
+                    expedition,
+                    expedition::expedier
+            );
+
+            // TEST 2 : Itineraire valide
+
+            Troncon t1 = new Troncon(
+                    casablanca,
+                    rabat,
+                    90,
+                    new TarifStandard()
+            );
+
+            expedition.modifierItineraire(List.of(t1));
+
+            // TEST 3 : Estimation du cout
+
+            verifier(expedition.estimerCout(), 19.70);
+
+            // TEST 4 : Expedition reussie
+
+            expedition.expedier();
+
+            verifierEtat(expedition, "EN_TRANSIT");
+
+            // TEST 5 : Livraison reussie
+
+            expedition.confirmerLivraison();
+
+            verifierEtat(expedition, "LIVREE");
+
+        } finally {
+
+            System.setOut(consoleOriginale);
+            capture.close();
+        }
+
+        String logs = buffer.toString(
+                StandardCharsets.UTF_8);
+
+        System.out.println(logs);
+
+        verifierLog(logs,
+                "[LOG] Expedition.expedier : EXCEPTION");
+
+        verifierLog(logs,
+                "[LOG] Expedition.modifierItineraire : SUCCES");
+
+        verifierLog(logs,
+                "[LOG] Expedition.estimerCout : SUCCES");
+
+        verifierLog(logs,
+                "[LOG] TarifStandard.calculerCout : SUCCES");
+
+        verifierLog(logs,
+                "[LOG] Expedition.expedier : SUCCES");
+
+        verifierLog(logs,
+                "[LOG] Expedition.confirmerLivraison : SUCCES");
+
+        verifierLog(logs,
+                "[LOG] Expedition.verifierItineraire : SUCCES");
+
+        System.out.println(
+                "===== TOUS LES TESTS JOURNALISATION OK =====");
+    }
 
 
+
+    private static void verifierLog(
+            String logs, String attendu) {
+
+        if (!logs.contains(attendu)) {
+
+            throw new IllegalStateException(
+                    "Log manquant : " + attendu);
+        }
+
+        System.out.println(
+                "Log verifie : " + attendu + " - OK");
+    }
 
 
 }
