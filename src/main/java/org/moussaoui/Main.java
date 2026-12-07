@@ -3,6 +3,7 @@ package org.moussaoui;
 
 import org.moussaoui.model.*;
 import org.moussaoui.strategy.*;
+import org.moussaoui.adapter.*;
 
 public class Main {
 
@@ -99,6 +100,8 @@ public class Main {
 
         System.out.println(
                 "===== TOUS LES TESTS STRATEGY OK =====");
+
+        testerAdapter(casablanca, rabat);
     }
 
     private static void verifier(
@@ -126,5 +129,106 @@ public class Main {
 
             System.out.println(nom + " : REFUS OK");
         }
+
     }
+    private static void testerAdapter(
+            Site casablanca, Site rabat) {
+
+        System.out.println("\n===== TEST ADAPTER =====");
+
+        AncienCalculateur ancienCalculateur =
+                new AncienCalculateur();
+
+        PolitiqueTarifaire adapter =
+                new AncienCalculateurAdapter(
+                        ancienCalculateur);
+
+        // TEST 1 : ancien calculateur directement
+
+        int prixCentimes =
+                ancienCalculateur.prixCentimes(5000, 90);
+
+        verifier(prixCentimes, 2400);
+
+        System.out.println(
+                "Ancien calculateur : "
+                        + prixCentimes + " centimes - OK");
+
+        // TEST 2 : utilisation de l'adaptateur
+
+        double prixDH = adapter.calculerCout(5, 90);
+
+        verifier(prixDH, 24.00);
+
+        System.out.printf(
+                "Adapter : %.2f DH - OK%n", prixDH);
+
+        // TEST 3 : poids decimal et arrondi
+
+        double prixDecimal =
+                adapter.calculerCout(2.3456, 90);
+
+        verifier(prixDecimal, 18.69);
+
+        System.out.printf(
+                "Poids decimal : %.2f DH - OK%n",
+                prixDecimal);
+
+        // TEST 4 : verification exacte des conversions
+
+        AncienCalculateur calculateurTest =
+                new AncienCalculateur() {
+
+                    @Override
+                    public int prixCentimes(
+                            int poidsGrammes,
+                            double distanceKm) {
+
+                        verifier(poidsGrammes, 2346);
+                        verifier(distanceKm, 90);
+
+                        return 1234;
+                    }
+                };
+
+        PolitiqueTarifaire adapterTest =
+                new AncienCalculateurAdapter(calculateurTest);
+
+        verifier(adapterTest.calculerCout(2.3456, 90),
+                12.34);
+
+        System.out.println(
+                "Conversion kg vers grammes : OK");
+
+        System.out.println(
+                "Conversion centimes vers DH : OK");
+
+        // TEST 5 : utilisation dans un troncon
+
+        Troncon troncon = new Troncon(
+                casablanca,
+                rabat,
+                90,
+                new TarifStandard()
+        );
+
+        Troncon tronconAdapte =
+                troncon.avecPolitique(adapter);
+
+        verifier(troncon.calculerCout(5), 19.70);
+        verifier(tronconAdapte.calculerCout(5), 24.00);
+
+        System.out.printf(
+                "Troncon avec Strategy : %.2f DH - OK%n",
+                troncon.calculerCout(5));
+
+        System.out.printf(
+                "Troncon avec Adapter : %.2f DH - OK%n",
+                tronconAdapte.calculerCout(5));
+
+        System.out.println(
+                "===== TOUS LES TESTS ADAPTER OK =====");
+    }
+
+
 }
